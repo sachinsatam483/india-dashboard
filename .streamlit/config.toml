@@ -1,0 +1,67 @@
+[theme]
+base = "dark"
+primaryColor = "#A16207"             # Deep amber-gold for readable white button labels
+backgroundColor = "#0A0B0D"          # Obsidian canvas
+secondaryBackgroundColor = "#121316" # Charcoal card and widget surfaces
+codeBackgroundColor = "#16181D"
+textColor = "#F3F4F6"
+linkColor = "#F5B731"
+codeTextColor = "#F5B731"
+borderColor = "#262930"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "6px"
+buttonRadius = "6px"
+
+# Typography
+font = "'Inter':https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "'Inter':https://fonts.googleapis.com/css2?family=Inter:wght@600;700&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
+baseFontSize = 14
+baseFontWeight = 400
+codeFontSize = "13px"
+headingFontSizes = ["26px", "19px", "15px", "14px", "13px", "12px"]
+headingFontWeights = [700, 600, 600, 600, 500, 500]
+metricValueFontSize = "1.6rem"
+metricValueFontWeight = 700
+linkUnderline = false
+paddingTop = "0.75rem"
+paddingBottom = "2rem"
+
+# Semantic palette
+yellowColor = "#F5B731"
+orangeColor = "#F59E0B"
+greenColor = "#22C55E"
+redColor = "#EF4444"
+blueColor = "#60A5FA"
+violetColor = "#A78BFA"
+grayColor = "#8E9299"
+
+# Chart palettes (sequential must be exactly 10 colors)
+chartCategoricalColors = [
+    "#F5B731",
+    "#22C55E",
+    "#EF4444",
+    "#60A5FA",
+    "#A78BFA",
+    "#F59E0B",
+    "#8E9299",
+    "#14B8A6",
+]
+chartSequentialColors = [
+    "#1C1917",
+    "#292114",
+    "#423210",
+    "#5C430E",
+    "#78560C",
+    "#966B0B",
+    "#B6820D",
+    "#D49B16",
+    "#EAB325",
+    "#F5C84B",
+]
+
+# Dataframe chrome
+dataframeBorderColor = "#262930"
+dataframeHeaderBackgroundColor = "#16181D"
+dataframeHeaderTextColor = "#D1D5DB"

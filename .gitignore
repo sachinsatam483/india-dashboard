@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.agents/
+.streamlit/secrets.toml
+screenshot.jpg
+nifty500.csv
+fo_mktlots.csv
