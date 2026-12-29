@@ -159,22 +159,32 @@ def show_us():
             table(df, "$")
 
 
+IMPORT_DUTY = 0.15  # customs duty on gold & silver (effective May 13, 2026)
+GST = 0.03
+
+
 def show_metals():
     df = load_metals()
     by = {r["Symbol"]: r for r in df.to_dict("records")}
     if "INR=X" not in by:
         raise RuntimeError("The exchange rate is unavailable. Tap Refresh.")
     rate = by["INR=X"]["Price"]
-    for symbol, label, grams in (("GC=F", "Gold per 10 g", 10), ("SI=F", "Silver per kg", 1000)):
+    for symbol, label, grams in (("GC=F", "Gold per 10 g (24K)", 10), ("SI=F", "Silver per kg (999)", 1000)):
         if symbol in by:
             q = by[symbol]
-            st.metric(label, f"₹{q['Price'] * rate / 31.1035 * grams:,.0f}",
-                      f"{q['%']:+.2f}% in US dollars")
+            intl = q["Price"] * rate / 31.1035 * grams
+            retail = intl * (1 + IMPORT_DUTY) * (1 + GST)
+            a, b = st.columns(2)
+            a.metric(f"{label} — est. Indian retail", f"₹{retail:,.0f}",
+                     f"{q['%']:+.2f}% in US dollars")
+            b.metric(f"{label} — international", f"₹{intl:,.0f}",
+                     "Excl. duty & GST", delta_color="off")
         else:
             st.warning(f"{label} is unavailable.")
     data_date(df)
-    st.caption(f"International spot-based estimate (futures), at ₹{rate:,.2f} per dollar. "
-               "Excludes import duty, GST and local premiums.")
+    st.caption(f"Estimated from COMEX futures at ₹{rate:,.2f}/USD. "
+               f"Indian retail adds {IMPORT_DUTY:.0%} customs duty + {GST:.0%} GST; "
+               "actual showroom rates vary slightly by city and exclude making charges.")
 
 
 MOOD = {"^INDIAVIX": "India VIX"}
