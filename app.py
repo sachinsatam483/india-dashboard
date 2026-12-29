@@ -257,10 +257,55 @@ def sector_strength():
                  hide_index=True, use_container_width=True)
 
 
+FNO_CUES = {"BZ=F": "Brent crude (USD/bbl)", "CL=F": "WTI crude (USD/bbl)", "INR=X": "USD to INR"}
+
+
+@st.cache_data(show_spinner="Getting crude oil prices…")
+def load_fno_cues():
+    return quotes(FNO_CUES)
+
+
 def show_fno():
+    st.subheader("Indian market direction")
+    hist = history(("^NSEI", "^NSEBANK"))
+    cols = st.columns(3)
+    for col, (sym, label) in zip(cols[:2], (("^NSEI", "Nifty 50"), ("^NSEBANK", "Bank Nifty"))):
+        if sym in hist:
+            view, score = bias(indicators(hist[sym]))
+            col.metric(label, view, f"{score} of 6 checks agree", delta_color="off")
+        else:
+            col.metric(label, "Unavailable", "Try Refresh", delta_color="off")
+
     symbols = fno_symbols()
     india, _ = load_india()
     df = india[india["Symbol"].isin(symbols)]
+    up_count, down_count = int((df["%"] > 0).sum()), int((df["%"] < 0).sum())
+    breadth = "Bullish" if up_count > down_count else "Bearish" if down_count > up_count else "Flat"
+    cols[2].metric("F&O breadth", breadth, f"{up_count} rising / {down_count} falling", delta_color="off")
+    st.caption("Rule-based direction from daily EMAs, RSI, MACD and Supertrend (5/6 required for Bullish/Bearish; otherwise No trade).")
+
+    st.subheader("Crude oil & GIFT Nifty")
+    cues = load_fno_cues()
+    by = {r["Symbol"]: r for r in cues.to_dict("records")}
+    rate = by["INR=X"]["Price"] if "INR=X" in by else None
+    o1, o2, o3 = st.columns(3)
+    for col, sym, label in ((o1, "BZ=F", "Brent crude"), (o2, "CL=F", "WTI crude")):
+        if sym in by:
+            q = by[sym]
+            extra = f"{q['%']:+.2f}% (≈ ₹{q['Price'] * rate:,.0f}/bbl)" if rate else f"{q['%']:+.2f}%"
+            col.metric(label, f"${q['Price']:,.2f}/bbl", extra)
+        else:
+            col.metric(label, "Unavailable", "Try Refresh", delta_color="off")
+    o3.metric("GIFT Nifty", "Not in feed", "Live on NSE IX", delta_color="off")
+    st.caption(
+        "Live GIFT Nifty futures aren't available from Yahoo Finance (requires an NSE IX feed), "
+        "so nothing is estimated here. Check live: "
+        "[NSE IX](https://www.nseix.com/) · "
+        "[Groww](https://groww.in/indices/global-indices/sgx-nifty) · "
+        "[Zerodha](https://zerodha.com/market/giftnifty/) · "
+        "[NiftyTrader](https://www.niftytrader.in/gift-nifty-live)"
+    )
+
     data_date(df)
     up, down = st.tabs(["Top 20 gainers", "Top 20 losers"])
     with up:
