@@ -114,13 +114,14 @@ def load_metals():
     return quotes({"GC=F": "Gold", "SI=F": "Silver", "INR=X": "USD to INR"})
 
 
-def table(df, currency=""):
+def table(df, currency="", decimals=2):
     if df.empty:
         st.info("Nothing to show. Tap Refresh to try again.")
         return
     view = df[["Name", "Price", "%", "Change"]]
     styled = (view.style
-              .format({"Price": currency + "{:,.2f}", "Change": "{:+,.2f}", "%": "{:+.2f}%"})
+              .format({"Price": currency + f"{{:,.{decimals}f}}",
+                       "Change": f"{{:+,.{decimals}f}}", "%": "{:+.2f}%"})
               .map(lambda v: f"color: {'#0a8f4d' if v > 0 else '#d33a2c' if v < 0 else 'gray'}",
                    subset=["%", "Change"]))
     st.dataframe(styled, hide_index=True, use_container_width=True,
@@ -546,16 +547,225 @@ def show_size():
                        "well past your stop.")
 
 
+CRYPTO = {
+    "BTC-USD": "Bitcoin", "ETH-USD": "Ethereum", "SOL-USD": "Solana", "BNB-USD": "BNB",
+    "XRP-USD": "XRP", "DOGE-USD": "Dogecoin", "ADA-USD": "Cardano", "AVAX-USD": "Avalanche",
+}
+
+FUTURES_GROUPS = {
+    "Equity index futures": {
+        "ES=F": "S&P 500 E-mini", "NQ=F": "Nasdaq 100 E-mini",
+        "YM=F": "Dow Jones Mini", "RTY=F": "Russell 2000 E-mini",
+    },
+    "Energy & metals futures": {
+        "CL=F": "WTI Crude Oil", "BZ=F": "Brent Crude Oil", "NG=F": "Natural Gas",
+        "GC=F": "Gold", "SI=F": "Silver", "HG=F": "Copper",
+    },
+    "US Treasury futures": {
+        "ZN=F": "US 10-Year T-Note", "ZB=F": "US 30-Year T-Bond",
+    },
+}
+
+FOREX_INR = {
+    "INR=X": "USD / INR", "EURINR=X": "EUR / INR", "GBPINR=X": "GBP / INR",
+    "JPYINR=X": "JPY / INR", "AUDINR=X": "AUD / INR", "CADINR=X": "CAD / INR",
+    "SGDINR=X": "SGD / INR", "AEDINR=X": "AED / INR",
+}
+FOREX_GLOBAL = {
+    "EURUSD=X": "EUR / USD", "GBPUSD=X": "GBP / USD", "JPY=X": "USD / JPY",
+    "CHF=X": "USD / CHF", "AUDUSD=X": "AUD / USD", "DX-Y.NYB": "US Dollar Index (DXY)",
+}
+
+POPULAR_MFS = {
+    "122639": "Parag Parikh Flexi Cap (Direct G)",
+    "118955": "HDFC Flexi Cap (Direct G)",
+    "118989": "HDFC Mid Cap (Direct G)",
+    "118968": "HDFC Balanced Advantage (Direct G)",
+    "125497": "SBI Small Cap (Direct G)",
+    "120716": "UTI Nifty 50 Index (Direct G)",
+}
+
+
+@st.cache_data(show_spinner="Getting crypto prices…")
+def load_crypto():
+    return quotes({**CRYPTO, "INR=X": "USD to INR"})
+
+
+@st.cache_data(show_spinner="Getting futures prices…")
+def load_futures():
+    all_syms = {k: v for g in FUTURES_GROUPS.values() for k, v in g.items()}
+    return quotes(all_syms)
+
+
+@st.cache_data(show_spinner="Getting forex rates…")
+def load_forex():
+    return quotes({**FOREX_INR, **FOREX_GLOBAL})
+
+
+@st.cache_data(show_spinner="Getting mutual fund NAV…")
+def load_mf_history(scheme_code):
+    r = requests.get(f"https://api.mfapi.in/mf/{scheme_code}", timeout=15)
+    r.raise_for_status()
+    payload = r.json()
+    raw = payload.get("data") or []
+    if not raw:
+        return payload.get("meta", {}), pd.DataFrame()
+    df = pd.DataFrame(raw)
+    df["Date"] = pd.to_datetime(df["date"], format="%d-%m-%Y", errors="coerce")
+    df["NAV"] = pd.to_numeric(df["nav"], errors="coerce")
+    df = df.dropna(subset=["Date", "NAV"]).sort_values("Date").reset_index(drop=True)
+    return payload.get("meta", {}), df
+
+
+@st.cache_data(show_spinner="Searching mutual funds…")
+def search_mfs(query):
+    r = requests.get("https://api.mfapi.in/mf/search", params={"q": query}, timeout=15)
+    r.raise_for_status()
+    return r.json() or []
+
+
+def mf_returns(df):
+    """Latest NAV, date, and 1D / 1M / 1Y percentage changes."""
+    last_nav, last_date = float(df["NAV"].iloc[-1]), df["Date"].iloc[-1]
+
+    def pct_since(days):
+        if days == 0:
+            if len(df) < 2:
+                return None
+            prev = float(df["NAV"].iloc[-2])
+        else:
+            cutoff = last_date - pd.Timedelta(days=days)
+            older = df[df["Date"] <= cutoff]
+            if older.empty:
+                return None
+            prev = float(older["NAV"].iloc[-1])
+        return (last_nav / prev - 1) * 100 if prev else None
+
+    return last_nav, last_date, pct_since(0), pct_since(30), pct_since(365)
+
+
+def show_crypto():
+    df = load_crypto()
+    if df.empty:
+        st.info("No crypto prices came back. Tap Refresh to try again.")
+        return
+    unit = st.radio("Display prices in", ["USD", "INR"], horizontal=True)
+    rate_row = df[df["Symbol"] == "INR=X"]
+    coins = df[df["Symbol"].isin(CRYPTO)].copy()
+    currency = "$"
+    if unit == "INR" and not rate_row.empty:
+        rate = float(rate_row["Price"].iloc[0])
+        coins["Price"] = coins["Price"] * rate
+        coins["Change"] = coins["Change"] * rate
+        currency = "₹"
+        st.caption(f"Converted at ₹{rate:,.2f}/USD.")
+    elif unit == "INR":
+        st.warning("USD/INR rate unavailable; showing USD prices.")
+    table(coins, currency)
+    data_date(coins)
+    st.caption("Major crypto spot proxies from Yahoo Finance (24/7 market; daily candles).")
+
+
+def show_futures():
+    df = load_futures()
+    for title, group in FUTURES_GROUPS.items():
+        st.subheader(title)
+        part = df[df["Symbol"].isin(group)] if not df.empty else df
+        table(part, "$")
+    data_date(df)
+    st.caption("Global COMEX / CME / NYMEX / CBOT futures in USD from Yahoo Finance. "
+               "Indian index and stock futures (Nifty, Bank Nifty, GIFT Nifty) require an NSE/NSE IX feed.")
+
+
+def show_forex():
+    df = load_forex()
+    st.subheader("INR pairs")
+    inr_df = df[df["Symbol"].isin(FOREX_INR)] if not df.empty else df
+    table(inr_df, "₹", decimals=4)
+    st.subheader("Major global pairs & DXY")
+    glob_df = df[df["Symbol"].isin(FOREX_GLOBAL)] if not df.empty else df
+    table(glob_df, "", decimals=4)
+    data_date(df)
+    st.caption("Indicative spot exchange rates from Yahoo Finance.")
+
+
+def show_mutual_funds():
+    st.subheader("Popular Direct Growth funds")
+    rows = []
+    for code, label in POPULAR_MFS.items():
+        try:
+            _, hist = load_mf_history(code)
+            if hist.empty:
+                continue
+            nav, dt, d1, m1, y1 = mf_returns(hist)
+            rows.append({
+                "Fund": label, "NAV (₹)": nav, "Date": dt.strftime("%d %b %Y"),
+                "1D %": d1, "1M %": m1, "1Y %": y1,
+            })
+        except requests.RequestException:
+            continue
+    if rows:
+        mf_df = pd.DataFrame(rows)
+        pct_cols = ["1D %", "1M %", "1Y %"]
+        styled = (mf_df.style
+                  .format({"NAV (₹)": "₹{:,.2f}", "1D %": "{:+.2f}%",
+                           "1M %": "{:+.2f}%", "1Y %": "{:+.2f}%"}, na_rep="—")
+                  .map(lambda v: (f"color: {'#0a8f4d' if v > 0 else '#d33a2c' if v < 0 else 'gray'}"
+                                  if pd.notna(v) else ""),
+                       subset=pct_cols))
+        st.dataframe(styled, hide_index=True, use_container_width=True,
+                     height=38 + 35 * len(mf_df))
+    else:
+        st.info("Couldn't reach MFapi.in right now. Tap Refresh to try again.")
+
+    st.subheader("Search any Indian mutual fund")
+    query = st.text_input("Fund name, for example Nifty 50 or Parag Parikh").strip()
+    if query:
+        results = search_mfs(query)[:20]
+        if not results:
+            st.warning("No matching schemes found.")
+        else:
+            options = {str(r["schemeCode"]): f"{r['schemeName']} ({r['schemeCode']})" for r in results}
+            chosen = st.selectbox("Select scheme", list(options), format_func=options.get)
+            meta, hist = load_mf_history(chosen)
+            if hist.empty:
+                st.warning("No NAV history available for this scheme.")
+            else:
+                nav, dt, d1, m1, y1 = mf_returns(hist)
+                st.write(f"**{meta.get('scheme_name', options[chosen])}** · {meta.get('fund_house', '')}")
+                c1, c2, c3, c4 = st.columns(4)
+                c1.metric("Latest NAV", f"₹{nav:,.4f}", dt.strftime("%d %b %Y"), delta_color="off")
+                for col, lbl, val in ((c2, "1 day", d1), (c3, "1 month", m1), (c4, "1 year", y1)):
+                    col.metric(lbl, f"{val:+.2f}%" if val is not None else "—")
+                year_df = hist[hist["Date"] >= dt - pd.Timedelta(days=365)].set_index("Date")[["NAV"]]
+                st.line_chart(year_df)
+    st.caption("Official AMFI NAV history via MFapi.in. Mutual fund NAVs update once each business day (typically evening IST). Past returns do not guarantee future returns.")
+
+
 st.title("Market board")
 if st.button("Refresh", type="primary", use_container_width=True) or "updated" not in st.session_state:
     st.cache_data.clear()
     st.session_state.updated = datetime.now(ZoneInfo("Asia/Kolkata"))
 st.caption(f"Last refreshed {st.session_state.updated:%d %b, %I:%M %p} IST")
 
-page = st.radio("Show", ["Indices", "Mood", "India", "F&O", "US", "Gold and silver", "Analysis", "Scanner", "Company", "Position size"],
-                horizontal=True, label_visibility="collapsed")
+PAGES = {
+    "Indices": show_indices,
+    "Mood": show_mood,
+    "India": show_india,
+    "F&O": show_fno,
+    "Crypto": show_crypto,
+    "Futures": show_futures,
+    "Forex": show_forex,
+    "Mutual funds": show_mutual_funds,
+    "US": show_us,
+    "Gold and silver": show_metals,
+    "Analysis": show_analysis,
+    "Scanner": show_scanner,
+    "Company": show_company,
+    "Position size": show_size,
+}
+page = st.radio("Show", list(PAGES), horizontal=True, label_visibility="collapsed")
 try:
-    {"Indices": show_indices, "India": show_india,
-     "US": show_us, "Mood": show_mood, "F&O": show_fno, "Position size": show_size, "Analysis": show_analysis, "Scanner": show_scanner, "Company": show_company, "Gold and silver": show_metals}[page]()
+    PAGES[page]()
 except Exception as e:
     st.error(f"Couldn't load this section. {e}")
